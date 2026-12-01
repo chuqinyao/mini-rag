@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MiniRAG · 本地混合检索笔记问答助手</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --panel: #111827;
+    --card: #1e293b;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #6366f1;
+    --accent-hover: #818cf8;
+    --green: #10b981;
+    --amber: #f59e0b;
+    --red: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Helvetica Neue", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    overflow: hidden;
+  }
+  /* Sidebar */
+  .sidebar {
+    width: 310px;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 18px;
+    gap: 14px;
+    flex-shrink: 0;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand-logo {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, #6366f1, #06b6d4);
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 16px;
+    color: white;
+  }
+  .brand h1 { font-size: 17px; font-weight: 700; letter-spacing: 0.3px; }
+  .brand p { font-size: 11px; color: var(--muted); }
+  .status-pill {
+    font-size: 11.5px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: rgba(16, 185, 129, 0.12);
+    border: 1px solid rgba(16, 185, 129, 0.3);
+    color: #6ee7b7;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .status-pill.warn {
+    background: rgba(245, 158, 11, 0.12);
+    border-color: rgba(245, 158, 11, 0.35);
+    color: #fcd34d;
+  }
+  .section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+  }
+  .doc-list {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .doc-item {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 9px 11px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .doc-name { font-size: 13px; font-weight: 600; word-break: break-all; }
+  .doc-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .btn-del {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 14px;
+    padding: 3px 6px;
+    border-radius: 5px;
+  }
+  .btn-del:hover { color: var(--red); background: rgba(239, 68, 68, 0.12); }
+
+  .upload-box {
+    border: 1.5px dashed var(--border);
+    border-radius: 10px;
+    padding: 11px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.15s;
+    background: rgba(30, 41, 59, 0.45);
+  }
+  .upload-box:hover { border-color: var(--accent); background: rgba(99, 102, 241, 0.08); }
+  .upload-box p { font-size: 12px; color: var(--muted); }
+  .upload-box strong { color: var(--text); font-size: 12.5px; }
+
+  .sidebar-actions { display: flex; gap: 8px; }
+  .btn {
+    flex: 1;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: white;
+  }
+  .btn-primary:hover { background: var(--accent-hover); }
+
+  .control-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--muted);
+    background: var(--card);
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+  .control-row input[type="range"] { width: 110px; accent-color: var(--accent); }
+
+  /* Main chat area */
+  .main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    min-width: 0;
+  }
+  .topbar {
+    padding: 14px 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(17, 24, 39, 0.7);
+  }
+  .topbar-title { font-size: 14px; font-weight: 600; }
+  .topbar-sub { font-size: 12px; color: var(--muted); }
+
+  .messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 22px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .welcome {
+    max-width: 680px;
+    margin: 30px auto;
+    text-align: center;
+  }
+  .welcome h2 { font-size: 22px; margin-bottom: 8px; }
+  .welcome p { color: var(--muted); font-size: 13.5px; line-height: 1.6; margin-bottom: 18px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .chip {
+    background: var(--card);
+    border: 1px solid var(--border);
+    color: #cbd5e1;
+    padding: 8px 13px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .chip:hover { border-color: var(--accent); color: white; transform: translateY(-1px); }
+
+  .msg { max-width: 820px; width: 100%; margin: 0 auto; }
+  .msg-user {
+    background: linear-gradient(135deg, #4f46e5, #6366f1);
+    color: white;
+    padding: 11px 16px;
+    border-radius: 14px 14px 4px 14px;
+    font-size: 14px;
+    line-height: 1.55;
+    width: fit-content;
+    max-width: 78%;
+    margin-left: auto;
+  }
+  .msg-ai {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 15px 18px;
+    border-radius: 14px 14px 14px 4px;
+    font-size: 14px;
+    line-height: 1.68;
+  }
+  .msg-ai-body { white-space: pre-wrap; word-break: break-word; }
+  .cite-badge {
+    display: inline-block;
+    background: rgba(99, 102, 241, 0.22);
+    color: #a5b4fc;
+    border: 1px solid rgba(99, 102, 241, 0.45);
+    border-radius: 4px;
+    padding: 0 5px;
+    font-size: 11.5px;
+    font-weight: 700;
+    margin: 0 1px;
+  }
+  .ai-meta {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(51, 65, 85, 0.7);
+    display: flex;
+    gap: 14px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .sources-toggle {
+    margin-top: 10px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    overflow: hidden;
+  }
+  .sources-toggle summary {
+    padding: 8px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #cbd5e1;
+    cursor: pointer;
+    user-select: none;
+  }
+  .source-card {
+    padding: 10px 12px;
+    border-top: 1px solid var(--border);
+    font-size: 12.5px;
+  }
+  .source-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 5px;
+    color: #93c5fd;
+    font-weight: 600;
+    font-size: 12px;
+  }
+  .score-tags { display: flex; gap: 6px; font-weight: 500; font-size: 11px; color: var(--muted); }
+  .source-text { color: #cbd5e1; line-height: 1.5; white-space: pre-wrap; }
+
+  .composer {
+    padding: 14px 24px 18px 24px;
+    border-top: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .composer-inner {
+    max-width: 820px;
+    margin: 0 auto;
+    display: flex;
+    gap: 10px;
+  }
+  .composer textarea {
+    flex: 1;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 11px 14px;
+    color: var(--text);
+    font-size: 14px;
+    resize: none;
+    height: 46px;
+    font-family: inherit;
+    outline: none;
+  }
+  .composer textarea:focus { border-color: var(--accent); }
+  .composer button {
+    padding: 0 22px;
+    border-radius: 11px;
+    border: none;
+    background: var(--accent);
+    color: white;
+    font-weight: 600;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .composer button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  /* Modal */
+  .modal-bg {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.65);
+    display: none;
+    place-items: center;
+    z-index: 50;
+  }
+  .modal-bg.open { display: grid; }
+  .modal {
+    width: 520px;
+    max-width: 92vw;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .modal h3 { font-size: 16px; }
+  .modal input, .modal textarea {
+    width: 100%;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 12px;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+  }
+  .modal textarea { height: 210px; resize: vertical; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+</style>
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="brand">
+    <div class="brand-logo">R</div>
+    <div>
+      <h1>MiniRAG Studio</h1>
+      <p>BM25 + TF-IDF + RRF · Zero-Dep</p>
+    </div>
+  </div>
+
+  <div id="statusPill" class="status-pill">
+    <span>索引加载中...</span>
+    <span id="llmBadge">LLM</span>
+  </div>
+
+  <div class="section-head">
+    <span>本地知识库</span>
+    <span id="chunkCount">0 块</span>
+  </div>
+
+  <div id="docList" class="doc-list"></div>
+
+  <div class="upload-box" onclick="document.getElementById('fileInput').click()">
+    <strong>+ 上传本地笔记 (.md / .txt)</strong>
+    <p>纯本地分块入库，绝不泄露隐私</p>
+    <input id="fileInput" type="file" accept=".md,.txt,.tex" hidden onchange="handleFileUpload(event)" />
+  </div>
+
+  <div class="sidebar-actions">
+    <button class="btn btn-primary" onclick="openPasteModal()">粘贴新建笔记</button>
+    <button class="btn" onclick="rebuildIndex()">重建索引</button>
+  </div>
+
+  <div class="control-row">
+    <span>召回片段 Top-K: <strong id="topKVal">4</strong></span>
+    <input id="topKRange" type="range" min="1" max="8" value="4" oninput="document.getElementById('topKVal').textContent=this.value" />
+  </div>
+</aside>
+
+<main class="main">
+  <header class="topbar">
+    <div>
+      <div class="topbar-title">混合检索问答（严格引用原文溯源）</div>
+      <div class="topbar-sub">基于纯 Python 3 实现 · 中英文双语分词 · SQLite 持久化</div>
+    </div>
+  </header>
+
+  <section id="messages" class="messages">
+    <div class="welcome" id="welcomeBox">
+      <h2>欢迎使用 MiniRAG 本地笔记助手</h2>
+      <p>你的所有笔记都保存在本地 <code>docs/</code> 目录中，通过 <b>BM25 + TF-IDF 余弦相似度 + RRF 倒数排名融合</b> 精准召回最相关片段，再交由大模型生成带 <code>[1][2]</code> 原文引用的回答。</p>
+      <div class="chips">
+        <div class="chip" onclick="askPreset(this.textContent)">我发表的 DeepSeek 论文里，为什么 LG08 会失败？</div>
+        <div class="chip" onclick="askPreset(this.textContent)">考研数据结构里，快速排序和归并排序的区别是什么？</div>
+        <div class="chip" onclick="askPreset(this.textContent)">MiniRAG 里的 RRF 倒数排名融合公式是怎么算的？</div>
+        <div class="chip" onclick="askPreset(this.textContent)">对比一下 Zero-Shot、Few-Shot 和 CoT 的准确率与耗时</div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="composer">
+    <div class="composer-inner">
+      <textarea id="questionInput" placeholder="输入问题，按 Enter 发送（Shift+Enter 换行）..." onkeydown="handleKey(event)"></textarea>
+      <button id="sendBtn" onclick="sendQuestion()">提问</button>
+    </div>
+  </footer>
+</main>
+
+<div id="pasteModal" class="modal-bg">
+  <div class="modal">
+    <h3>粘贴新建学习笔记</h3>
+    <input id="noteTitle" placeholder="文件名，例如：高数错题笔记.md" />
+    <textarea id="noteContent" placeholder="在这里粘贴你的 Markdown 或纯文本笔记内容..."></textarea>
+    <div class="modal-actions">
+      <button class="btn" style="flex:0 0 80px" onclick="closePasteModal()">取消</button>
+      <button class="btn btn-primary" style="flex:0 0 110px" onclick="savePastedNote()">保存并入库</button>
+    </div>
+  </div>
+</div>
+
+<script>
+async function refreshDocs() {
+  const res = await fetch('/api/docs');
+  const data = await res.json();
+  const pill = document.getElementById('statusPill');
+  pill.className = data.llm_ready ? 'status-pill' : 'status-pill warn';
+  pill.innerHTML = `<span>已索引 ${data.total_files} 份笔记</span><span>${data.llm_ready ? 'DeepSeek 就绪' : '仅检索模式'}</span>`;
+  document.getElementById('chunkCount').textContent = `${data.total_chunks} 块`;
+
+  const list = document.getElementById('docList');
+  if (!data.documents.length) {
+    list.innerHTML = '<div style="color:#64748b;font-size:12px;text-align:center;padding:20px 0;">暂无笔记，请点击下方上传</div>';
+    return;
+  }
+  list.innerHTML = data.documents.map(d => `
+    <div class="doc-item">
+      <div>
+        <div class="doc-name">📄 ${escapeHtml(d.source)}</div>
+        <div class="doc-meta">${d.chunks} 个片段 · ${d.chars} 字符</div>
+      </div>
+      <button class="btn-del" title="删除笔记" onclick="deleteDoc('${escapeJs(d.source)}')">✕</button>
+    </div>
+  `).join('');
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function escapeJs(s) { return String(s).replace(/'/g, "\\'"); }
+
+function formatAnswer(text) {
+  let html = escapeHtml(text);
+  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/`([^`]+)`/g, '<code style="background:#0f172a;padding:1px 5px;border-radius:4px;">$1</code>');
+  html = html.replace(/\[(\d+)\]/g, '<span class="cite-badge">[$1]</span>');
+  return html;
+}
+
+function askPreset(text) {
+  document.getElementById('questionInput').value = text;
+  sendQuestion();
+}
+
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendQuestion();
+  }
+}
+
+async function sendQuestion() {
+  const input = document.getElementById('questionInput');
+  const q = input.value.trim();
+  if (!q) return;
+  const welcome = document.getElementById('welcomeBox');
+  if (welcome) welcome.remove();
+
+  const msgs = document.getElementById('messages');
+  const userDiv = document.createElement('div');
+  userDiv.className = 'msg';
+  userDiv.innerHTML = `<div class="msg-user">${escapeHtml(q)}</div>`;
+  msgs.appendChild(userDiv);
+
+  const aiDiv = document.createElement('div');
+  aiDiv.className = 'msg';
+  aiDiv.innerHTML = `<div class="msg-ai">正在进行混合检索（BM25 + TF-IDF + RRF）并生成带引用的回答...</div>`;
+  msgs.appendChild(aiDiv);
+  msgs.scrollTop = msgs.scrollHeight;
+
+  input.value = '';
+  const btn = document.getElementById('sendBtn');
+  btn.disabled = true;
+
+  try {
+    const top_k = Number(document.getElementById('topKRange').value);
+    const res = await fetch('/api/query', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({question: q, top_k})
+    });
+    const data = await res.json();
+    const sourcesHtml = (data.sources || []).map((s, idx) => `
+      <div class="source-card">
+        <div class="source-head">
+          <span>[${idx + 1}] ${escapeHtml(s.source)} · Chunk #${s.chunk_index}</span>
+          <span class="score-tags">
+            <span>BM25: ${s.bm25_score}</span>
+            <span>TF-IDF: ${s.tfidf_score}</span>
+            <span>RRF: ${s.rrf_score}</span>
+          </span>
+        </div>
+        <div class="source-text">${escapeHtml(s.content)}</div>
+      </div>
+    `).join('');
+
+    aiDiv.innerHTML = `
+      <div class="msg-ai">
+        <div class="msg-ai-body">${formatAnswer(data.answer || data.error || '无返回')}</div>
+        <div class="ai-meta">
+          <span>模型: ${escapeHtml(data.model || '-')}</span>
+          <span>耗时: ${data.latency_sec || 0}s</span>
+          <span>Token: ${data.total_tokens || 0}</span>
+          <span>命中片段: ${(data.sources || []).length}</span>
+        </div>
+        ${sourcesHtml ? `<details class="sources-toggle"><summary>查看命中的 ${(data.sources || []).length} 条原文证据与检索得分</summary>${sourcesHtml}</details>` : ''}
+      </div>
+    `;
+  } catch (err) {
+    aiDiv.innerHTML = `<div class="msg-ai">请求出错：${escapeHtml(err.message)}</div>`;
+  } finally {
+    btn.disabled = false;
+    msgs.scrollTop = msgs.scrollHeight;
+  }
+}
+
+async function handleFileUpload(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const content = await file.text();
+  await fetch('/api/upload', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({filename: file.name, content})
+  });
+  event.target.value = '';
+  await refreshDocs();
+}
+
+function openPasteModal() { document.getElementById('pasteModal').classList.add('open'); }
+function closePasteModal() { document.getElementById('pasteModal').classList.remove('open'); }
+
+async function savePastedNote() {
+  const filename = document.getElementById('noteTitle').value.trim();
+  const content = document.getElementById('noteContent').value.trim();
+  if (!filename || !content) return alert('请填写文件名和笔记内容');
+  await fetch('/api/upload', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({filename, content})
+  });
+  document.getElementById('noteTitle').value = '';
+  document.getElementById('noteContent').value = '';
+  closePasteModal();
+  await refreshDocs();
+}
+
+async function deleteDoc(filename) {
+  if (!confirm(`确定删除笔记「${filename}」吗？`)) return;
+  await fetch('/api/delete', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({filename})
+  });
+  await refreshDocs();
+}
+
+async function rebuildIndex() {
+  await fetch('/api/rebuild', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+  await refreshDocs();
+}
+
+refreshDocs();
+</script>
+</body>
+</html>
